@@ -42,6 +42,7 @@ resourcedetection/cw_k8s_ci_v0:
       cloud.region: { enabled: true }
       host.id: { enabled: true }
       host.name: { enabled: true }
+      host.type: { enabled: true }
       k8s.cluster.name: { enabled: false }
   {{- else }}
   detectors: [eks, ec2]
