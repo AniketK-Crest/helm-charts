@@ -94,14 +94,19 @@ spec:
         fieldPath: spec.nodeName
   {{- include "dcgm-exporter.env" . | nindent 2 }}
   {{- if eq .Values.k8sMode "GKE" }}
-  {{- /* GKE's stock NVIDIA device-plugin model mounts the host driver's userspace
-     libraries at /usr/local/nvidia/lib64, which the distroless image's own
-     LD_LIBRARY_PATH doesn't include. Without this, NVML init fails outright
-     ("Cannot init NVML library; err: ERROR_LIBRARY_NOT_FOUND") -- confirmed still
-     needed even on the bumped 4.6.1-4.8.4-distroless tag, which only fixed a
-     separate libdcgm.so.4 self-init bug, not this NVML lookup. */}}
+  {{- /* GKE's stock NVIDIA device-plugin model mounts the host driver's userspace libraries at
+     nvidiaDriverRootContainerPath, which the distroless image's own LD_LIBRARY_PATH doesn't
+     include. Without this, NVML init fails outright ("Cannot init NVML library; err:
+     ERROR_LIBRARY_NOT_FOUND") -- confirmed still needed even on the bumped 4.6.1-4.8.4-distroless
+     tag, which only fixed a separate libdcgm.so.4 self-init bug, not this NVML lookup. That
+     container path is empty unless something actually mounts the driver there -- GKE's own
+     device-plugin model does this automatically via the NVIDIA Container Toolkit/CDI when a node
+     uses gpu-driver-version=default/latest, but not at all under gpu-driver-version=disabled;
+     nvidiaDriverRoot below covers that case by mounting the real host path directly. Both paths
+     are values.yaml-driven rather than hardcoded here so a future path-convention change (on
+     either side) is a values change, not a template change. */}}
   - name: LD_LIBRARY_PATH
-    value: /usr/local/nvidia/lib64:/lib/distroless
+    value: {{ .Values.dcgmExporter.nvidiaDriverRootContainerPath }}/lib64:/lib/distroless
   {{- end }}
   ports:
   - name: "metrics"
@@ -113,6 +118,11 @@ spec:
   - mountPath: /etc/amazon-cloudwatch-observability-dcgm-cert
     name: dcgmtls
     readOnly: true
+  {{- if and (eq .Values.k8sMode "GKE") .Values.dcgmExporter.nvidiaDriverRoot }}
+  - name: nvidia-driver-root
+    mountPath: {{ .Values.dcgmExporter.nvidiaDriverRootContainerPath }}
+    readOnly: true
+  {{- end }}
   volumes:
   - name: dcgmtls
     secret:
@@ -125,6 +135,12 @@ spec:
   - name: "pod-gpu-resources"
     hostPath:
       path: /var/lib/kubelet/pod-resources
+  {{- if and (eq .Values.k8sMode "GKE") .Values.dcgmExporter.nvidiaDriverRoot }}
+  - name: nvidia-driver-root
+    hostPath:
+      path: {{ .Values.dcgmExporter.nvidiaDriverRoot }}
+      type: Directory
+  {{- end }}
   metricsConfig: |
     {{- $metricsConfig | nindent 4 }}
   tlsConfig: |

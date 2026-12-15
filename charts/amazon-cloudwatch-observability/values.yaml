@@ -1032,6 +1032,16 @@ dcgmExporter:
                 operator: Exists
               - key: cloud.google.com/gke-gpu-driver-version
                 operator: DoesNotExist
+  ## GKE only (k8sMode: GKE). Container-side path LD_LIBRARY_PATH points at for the NVIDIA driver's
+  ## userspace libraries -- matches what GKE's own device-plugin model injects by default, so the
+  ## default below needs no change under gpu-driver-version=default/latest.
+  nvidiaDriverRootContainerPath: /usr/local/nvidia
+  ## GKE only. Host path to mount at nvidiaDriverRootContainerPath above. Leave empty when GKE's own
+  ## device-plugin model (gpu-driver-version=default/latest) already injects the driver via the
+  ## NVIDIA Container Toolkit/CDI. Set this when it doesn't (gpu-driver-version=disabled), to the
+  ## real host path wherever the driver was installed -- e.g. /home/kubernetes/bin/nvidia, GKE/COS's
+  ## own convention when the driver is installed via cos-gpu-installer.
+  nvidiaDriverRoot: ""
   nodeSelector:
     kubernetes.io/os: linux
 neuronMonitor:
