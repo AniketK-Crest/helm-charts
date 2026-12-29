@@ -7,9 +7,9 @@ HELM=helm
 GOIMPORTS = $(TOOLS_BIN_DIR)/goimports
 LINTER = $(TOOLS_BIN_DIR)/golangci-lint
 
-.PHONY: all deps tidy helm-lint helm-flag-matrix helm-yaml-injection helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling check_secrets fmt lint install-goimports install-golangci-lint
+.PHONY: all deps tidy helm-lint helm-flag-matrix helm-yaml-injection helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-dcgm-affinity helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling check_secrets fmt lint install-goimports install-golangci-lint
 
-all: deps tidy check_secrets fmt lint helm-lint helm-flag-matrix helm-yaml-injection helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling
+all: deps tidy check_secrets fmt lint helm-lint helm-flag-matrix helm-yaml-injection helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-dcgm-affinity helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling
 
 install-goimports:
 	GOBIN=$(TOOLS_BIN_DIR) go install golang.org/x/tools/cmd/goimports@v0.40.0
@@ -76,6 +76,9 @@ helm-availability-zone:
 
 helm-dcgm-metrics-csv:
 	bash charts/amazon-cloudwatch-observability/tests/dcgm_metrics_csv.sh
+
+helm-dcgm-affinity:
+	bash charts/amazon-cloudwatch-observability/tests/dcgm_affinity.sh
 
 helm-service-identity-exec:
 	bash charts/amazon-cloudwatch-observability/tests/service_identity_exec.sh

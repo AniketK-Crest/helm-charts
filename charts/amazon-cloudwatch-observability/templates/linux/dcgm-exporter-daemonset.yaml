@@ -64,15 +64,8 @@ spec:
   nodeSelector: {{- toYaml . | nindent 4 }}
   {{- end }}
   serviceAccount: {{ template "dcgm-exporter.serviceAccountName" . }}
-  {{- /* The default affinity matches AWS GPU instance-type families and never matches
-     GKE nodes, so it's swapped out below for one matching GKE's own GPU node label. */}}
-  {{- $dcgmAffinity := .Values.dcgmExporter.affinity -}}
-  {{- if eq .Values.k8sMode "GKE" -}}
-  {{- $dcgmAffinity = .Values.dcgmExporter.affinityGKE -}}
-  {{- end }}
-  {{- with $dcgmAffinity }}
-  affinity: {{- toYaml . | nindent 4 }}
-  {{- end }}
+  affinity:
+    {{- include "dcgm-exporter.affinity" . | nindent 4 }}
   {{- with .Values.dcgmExporter.resources }}
   resources: {{- toYaml . | nindent 4}}
   {{- end }}
