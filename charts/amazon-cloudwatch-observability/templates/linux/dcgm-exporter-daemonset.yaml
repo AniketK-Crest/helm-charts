@@ -50,6 +50,14 @@ DCGM_FI_DEV_NVLINK_CRC_DATA_ERROR_TOTAL, counter, NVLink data CRC errors for all
 DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL, counter, NVLink link recoveries that failed and took the link down (NVLink 5 and later).
 DCGM_FI_DEV_NVLINK_ECC_ERROR_TOTAL, counter, NVLink ECC data errors for all links.
 DCGM_FI_DRIVER_VERSION, label, Driver Version.` }}
+{{- /*
+  The DCGM_FI_PROF_* (profiling) fields are left out when dcgm-exporter.profilingOmitted says so (see
+  dcgmExporter.profiling in values.yaml and that helper). The DCGM_EXP_* fields are computed by the
+  exporter itself, not by DCGM's profiling module, so they stay.
+*/}}
+{{- if include "dcgm-exporter.profilingOmitted" . }}
+{{- $metricsConfig = regexReplaceAll "(?m)^DCGM_FI_PROF_.*\n?" $metricsConfig "" }}
+{{- end }}
 apiVersion: cloudwatch.aws.amazon.com/v1alpha1
 kind: DcgmExporter
 metadata:
@@ -78,7 +86,12 @@ spec:
   {{- with .Values.dcgmExporter.resources }}
   resources: {{- toYaml . | nindent 4}}
   {{- end }}
-  {{- with .Values.dcgmExporter.securityContext }}
+  {{- $securityContext := deepCopy (.Values.dcgmExporter.securityContext | default dict) }}
+  {{- /* On GKE the exporter needs the GPU device nodes, which only a privileged container sees. */}}
+  {{- if and (eq .Values.k8sMode "GKE") (not (hasKey $securityContext "privileged")) }}
+  {{- $_ := set $securityContext "privileged" true }}
+  {{- end }}
+  {{- with $securityContext }}
   securityContext: {{- toYaml . | nindent 4 }}
   {{- end }}
   env:
@@ -95,13 +108,10 @@ spec:
       fieldRef:
         fieldPath: spec.nodeName
   {{- include "dcgm-exporter.env" . | nindent 2 }}
-  {{- if eq .Values.k8sMode "GKE" }}
-  {{- /* GKE's stock NVIDIA device-plugin model mounts the host driver's userspace
-     libraries at /usr/local/nvidia/lib64, which the distroless image's own
-     LD_LIBRARY_PATH doesn't include. Without this, NVML init fails outright
-     ("Cannot init NVML library; err: ERROR_LIBRARY_NOT_FOUND") -- confirmed still
-     needed even on the bumped 4.6.1-4.8.4-distroless tag, which only fixed a
-     separate libdcgm.so.4 self-init bug, not this NVML lookup. */}}
+  {{- if and (eq .Values.k8sMode "GKE") .Values.dcgmExporter.nvidiaDriverMount.enabled }}
+  {{- /* The host driver's userspace libraries are mounted at /usr/local/nvidia (see volumeMounts), which
+     the distroless image's own LD_LIBRARY_PATH does not include. Without this, NVML cannot find
+     libnvidia-ml.so.1 and the exporter serves no metrics. /lib/distroless is the image's own path. */}}
   - name: LD_LIBRARY_PATH
     value: /usr/local/nvidia/lib64:/lib/distroless
   {{- end }}
@@ -112,6 +122,11 @@ spec:
   - name: "pod-gpu-resources"
     readOnly: true
     mountPath: "/var/lib/kubelet/pod-resources"
+  {{- if and (eq .Values.k8sMode "GKE") .Values.dcgmExporter.nvidiaDriverMount.enabled }}
+  - name: nvidia-driver
+    readOnly: true
+    mountPath: /usr/local/nvidia
+  {{- end }}
   - mountPath: /etc/amazon-cloudwatch-observability-dcgm-cert
     name: dcgmtls
     readOnly: true
@@ -127,6 +142,12 @@ spec:
   - name: "pod-gpu-resources"
     hostPath:
       path: /var/lib/kubelet/pod-resources
+  {{- if and (eq .Values.k8sMode "GKE") .Values.dcgmExporter.nvidiaDriverMount.enabled }}
+  - name: nvidia-driver
+    hostPath:
+      path: {{ .Values.dcgmExporter.nvidiaDriverMount.hostPath }}
+      type: DirectoryOrCreate
+  {{- end }}
   metricsConfig: |
     {{- $metricsConfig | nindent 4 }}
   tlsConfig: |

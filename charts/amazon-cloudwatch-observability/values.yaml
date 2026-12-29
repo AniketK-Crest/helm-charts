@@ -828,6 +828,30 @@ agent:
 dcgmExporter:
   enabled: true
   enableDRACorrelation: true
+  ## Whether this chart's exporter asks DCGM for the DCGM_FI_PROF_* (profiling) fields: auto | enabled | disabled.
+  ## On GPUs older than Hopper only one DCGM hostengine per node can hold the profiling counters. On GKE, a
+  ## node pool that uses the GKE-managed driver (gke-gpu-driver-version default/latest) runs GKE's own
+  ## managed DCGM exporter, which holds them, and an exporter that then asks for the profiling fields does not
+  ## just lose them: it fails to start and the node reports no GPU metrics at all.
+  ##   auto      on GKE the chart looks at the cluster when it is installed or upgraded: it leaves the profiling
+  ##             fields out when the managed exporter (a DaemonSet labelled app.kubernetes.io/name=
+  ##             gke-managed-dcgm-exporter in gke-managed-system) exists, and when it cannot read the cluster
+  ##             (`helm template`, Argo CD, a user who cannot list nodes), because it cannot know. It keeps
+  ##             them when it can read the cluster and finds no managed exporter. Everywhere else it keeps them.
+  ##   enabled   always ask for them. Use it when the lookup cannot see the managed exporter.
+  ##   disabled  never ask for them.
+  ## One answer is rendered for the whole cluster, so a cluster that mixes managed and self-installed driver
+  ## pools, or one that turns managed DCGM on later, needs this set explicitly (and a `helm upgrade`).
+  profiling: auto
+  ## GKE only: the node's NVIDIA driver userspace libraries, mounted read-only at /usr/local/nvidia, with
+  ## LD_LIBRARY_PATH pointing there. /home/kubernetes/bin/nvidia is where GKE's managed driver and GKE's
+  ## cos-gpu-installer put them. The exporter also needs the GPU device nodes: on GKE it runs privileged by
+  ## default (see securityContext). Without the mount and privileged, NVML fails to initialise and the exporter
+  ## reports Ready while serving no metrics. A driver the NVIDIA GPU Operator installs does not live there:
+  ## set enabled to false and give the exporter the driver by annotation (podAnnotations) instead.
+  nvidiaDriverMount:
+    enabled: true
+    hostPath: /home/kubernetes/bin/nvidia
   name:
   image:
     repository: dcgm-exporter
@@ -866,6 +890,8 @@ dcgmExporter:
   kubeletPath: /var/lib/kubelet/pod-resources
   serviceAccount:
     name: # override exporter service account name
+  ## On GKE the chart also sets privileged: true unless you set it here, because the exporter needs the GPU
+  ## device nodes (see nvidiaDriverMount). Set privileged: false to opt out, for example with the GPU Operator.
   securityContext:
     capabilities:
       add:

@@ -1234,6 +1234,62 @@ winning on key collision.
 {{- end -}}
 
 {{/*
+dcgmExporter.profiling as one of auto, enabled, disabled. A boolean is accepted: true is enabled, false is
+disabled. Anything else fails the render.
+*/}}
+{{- define "dcgm-exporter.profiling" -}}
+{{- $profiling := .Values.dcgmExporter.profiling -}}
+{{- if kindIs "invalid" $profiling -}}
+{{- $profiling = "auto" -}}
+{{- end -}}
+{{- if kindIs "bool" $profiling -}}
+{{- $profiling = ternary "enabled" "disabled" $profiling -}}
+{{- end -}}
+{{- if not (has $profiling (list "auto" "enabled" "disabled")) -}}
+{{- fail (printf "dcgmExporter.profiling must be auto, enabled or disabled (or a boolean), got %v" $profiling) -}}
+{{- end -}}
+{{- $profiling -}}
+{{- end -}}
+
+{{/*
+"true" when this chart's DCGM exporter leaves the DCGM_FI_PROF_* (profiling) fields out.
+  disabled: always.  enabled: never.
+  auto: never outside GKE. On GKE the decision is made from the cluster itself, with `lookup`:
+    - the cluster is NOT readable (`helm template`, `--dry-run=client`, Argo CD rendering, or a user who
+      cannot list nodes): `lookup` returns nothing, and a cluster always has nodes, so the chart cannot
+      know. Leave them out, the safe answer: asking for them next to GKE's managed exporter makes this
+      exporter fail to start, while leaving them out only drops those fields.
+    - the cluster is readable and GKE's managed DCGM exporter exists (a DaemonSet labelled
+      app.kubernetes.io/name=gke-managed-dcgm-exporter in gke-managed-system, which holds the profiling
+      counters): leave them out.
+    - the cluster is readable and no such DaemonSet exists: keep them (nothing competes for the counters).
+  A user who can list nodes but not read DaemonSets in gke-managed-system looks like the last case, and gets
+  a failing exporter: they set dcgmExporter.profiling to disabled.
+  `lookup` runs at install and upgrade time only, and one answer is rendered for the whole cluster.
+*/}}
+{{- define "dcgm-exporter.profilingOmitted" -}}
+{{- $profiling := include "dcgm-exporter.profiling" . -}}
+{{- if eq $profiling "disabled" -}}
+true
+{{- else if and (eq $profiling "auto") (eq .Values.k8sMode "GKE") -}}
+{{- $nodes := lookup "v1" "Node" "" "" -}}
+{{- $readable := and $nodes (kindIs "map" $nodes) (hasKey $nodes "items") (gt (len $nodes.items) 0) -}}
+{{- if not $readable -}}
+true
+{{- else -}}
+{{- $sets := lookup "apps/v1" "DaemonSet" "gke-managed-system" "" -}}
+{{- if and $sets (kindIs "map" $sets) (hasKey $sets "items") -}}
+{{- range $sets.items -}}
+{{- if eq (index (.metadata.labels | default dict) "app.kubernetes.io/name" | default "") "gke-managed-dcgm-exporter" -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Node affinity for the DCGM exporter.
 Uses dcgmExporter.affinity when it is set, otherwise the default for the
 platform named by k8sMode.
