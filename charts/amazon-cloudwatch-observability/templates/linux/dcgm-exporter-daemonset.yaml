@@ -58,6 +58,15 @@ metadata:
   labels:
     k8s-app: {{ include "dcgm-exporter.name" . }}
     version: v1
+  {{- /*
+    The DcgmExporter CRD has no pod-annotation field. The operator copies the
+    CR's own metadata.annotations onto the exporter pods, so they are set here.
+  */}}
+  {{- $dcgmAnnotations := include "amazon-cloudwatch-observability.common.podAnnotations" (dict "component" .Values.dcgmExporter "context" .) }}
+  {{- with $dcgmAnnotations }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   image: {{ template "dcgm-exporter.image" . }}
   {{- with .Values.dcgmExporter.nodeSelector }}

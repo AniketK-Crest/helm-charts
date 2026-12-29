@@ -847,6 +847,14 @@ dcgmExporter:
       memory: 750Mi
   ## Override root tolerations
   # tolerations: []
+  ## Annotations for the DCGM exporter pods. Replaces the root podAnnotations
+  ## for this component when set. Applied through the DcgmExporter resource's
+  ## metadata, which the operator copies onto the pods.
+  ## Example: GPU Operator with the NRI plugin on a node pool created with
+  ## `--gpu-driver None`. The NRI plugin injects the driver libraries into a pod
+  ## only when it requests them by annotation:
+  # podAnnotations:
+  #   nvidia.cdi.k8s.io/container.dcgm-exporter: "management.nvidia.com/gpu=all"
   configmap: dcgm-exporter-config-map
   arguments:
     - --web-config-file=/etc/dcgm-exporter/web-config.yaml
