@@ -1254,23 +1254,36 @@ disabled. Anything else fails the render.
 {{/*
 "true" when this chart's DCGM exporter leaves the DCGM_FI_PROF_* (profiling) fields out.
   disabled: always.  enabled: never.
-  auto: never outside GKE. On GKE the decision is made from the cluster itself, with `lookup`:
-    - the cluster is NOT readable (`helm template`, `--dry-run=client`, Argo CD rendering, or a user who
-      cannot list nodes): `lookup` returns nothing, and a cluster always has nodes, so the chart cannot
-      know. Leave them out, the safe answer: asking for them next to GKE's managed exporter makes this
-      exporter fail to start, while leaving them out only drops those fields.
-    - the cluster is readable and GKE's managed DCGM exporter exists (a DaemonSet labelled
-      app.kubernetes.io/name=gke-managed-dcgm-exporter in gke-managed-system, which holds the profiling
-      counters): leave them out.
-    - the cluster is readable and no such DaemonSet exists: keep them (nothing competes for the counters).
-  A user who can list nodes but not read DaemonSets in gke-managed-system looks like the last case, and gets
-  a failing exporter: they set dcgmExporter.profiling to disabled.
-  `lookup` runs at install and upgrade time only, and one answer is rendered for the whole cluster.
+  auto: never outside GKE. On GKE always, because a GKE node pool that uses the GKE-managed driver
+    (gke-gpu-driver-version default/latest) runs GKE's own managed DCGM exporter, which holds the GPU's
+    profiling counters, and an exporter that then asks for the profiling fields does not just lose them: it
+    fails to start and the node reports no GPU metrics at all. Nothing in the cluster tells the chart, ahead
+    of time and reliably, which kind of pool a node will be: set dcgmExporter.profiling to enabled on a
+    cluster whose GPU pools all use a driver that GKE does not manage.
+
+What was considered, and left out: deciding it at install time from the cluster, with `lookup`
+(it works as the commented-out block below, and was tested against a live cluster).
+  - `helm template`, `--dry-run=client` and Argo CD rendering cannot look anything up, and a cluster always
+    has nodes, so an empty node lookup means "cannot tell": leave the fields out.
+  - Nodes readable and a DaemonSet labelled app.kubernetes.io/name=gke-managed-dcgm-exporter in
+    gke-managed-system: managed DCGM is running: leave the fields out. Nodes readable and no such
+    DaemonSet: keep them.
+  Why it was not used: GKE creates that DaemonSet on its own, a minute or two after the first managed-driver
+  GPU node appears, not when the cluster is created. When the chart is installed together with a new GPU node
+  pool (the integration tests do this), when a managed pool is added later, or when the cluster autoscaler
+  adds one, the lookup finds nothing, keeps the profiling fields, and the exporter then crash-loops on the
+  node where GKE's exporter arrives. The answer is also rendered once for the whole cluster and only
+  refreshed by `helm upgrade`. It is kept here so the reviewers can decide whether it is worth the
+  trade-off. A user who can list nodes but not read DaemonSets in gke-managed-system would also get a
+  false "absent".
 */}}
 {{- define "dcgm-exporter.profilingOmitted" -}}
 {{- $profiling := include "dcgm-exporter.profiling" . -}}
 {{- if eq $profiling "disabled" -}}
 true
+{{- else if and (eq $profiling "auto") (eq .Values.k8sMode "GKE") -}}
+true
+{{- /*
 {{- else if and (eq $profiling "auto") (eq .Values.k8sMode "GKE") -}}
 {{- $nodes := lookup "v1" "Node" "" "" -}}
 {{- $readable := and $nodes (kindIs "map" $nodes) (hasKey $nodes "items") (gt (len $nodes.items) 0) -}}
@@ -1286,6 +1299,7 @@ true
 {{- end -}}
 {{- end -}}
 {{- end -}}
+*/ -}}
 {{- end -}}
 {{- end -}}
 

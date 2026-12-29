@@ -833,15 +833,13 @@ dcgmExporter:
   ## node pool that uses the GKE-managed driver (gke-gpu-driver-version default/latest) runs GKE's own
   ## managed DCGM exporter, which holds them, and an exporter that then asks for the profiling fields does not
   ## just lose them: it fails to start and the node reports no GPU metrics at all.
-  ##   auto      on GKE the chart looks at the cluster when it is installed or upgraded: it leaves the profiling
-  ##             fields out when the managed exporter (a DaemonSet labelled app.kubernetes.io/name=
-  ##             gke-managed-dcgm-exporter in gke-managed-system) exists, and when it cannot read the cluster
-  ##             (`helm template`, Argo CD, a user who cannot list nodes), because it cannot know. It keeps
-  ##             them when it can read the cluster and finds no managed exporter. Everywhere else it keeps them.
-  ##   enabled   always ask for them. Use it when the lookup cannot see the managed exporter.
+  ##   auto      on GKE the profiling fields are left out; everywhere else they are kept.
+  ##   enabled   always ask for them. Use it on a GKE cluster whose GPU pools all use a driver that GKE does
+  ##             not manage (cos-gpu-installer, or the NVIDIA GPU Operator), where nothing competes for them.
   ##   disabled  never ask for them.
-  ## One answer is rendered for the whole cluster, so a cluster that mixes managed and self-installed driver
-  ## pools, or one that turns managed DCGM on later, needs this set explicitly (and a `helm upgrade`).
+  ## One answer is rendered for the whole cluster, so a cluster that mixes managed-driver pools with others
+  ## loses the fields on all of them under auto. See the dcgm-exporter.profilingOmitted helper for why the
+  ## chart does not look for GKE's managed exporter at install time.
   profiling: auto
   ## GKE only: the node's NVIDIA driver userspace libraries, mounted read-only at /usr/local/nvidia, with
   ## LD_LIBRARY_PATH pointing there. /home/kubernetes/bin/nvidia is where GKE's managed driver and GKE's

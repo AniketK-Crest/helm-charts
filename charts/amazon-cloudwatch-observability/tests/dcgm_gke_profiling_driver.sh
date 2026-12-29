@@ -4,11 +4,11 @@
 #
 # Pins how the DCGM exporter gets the GPU on GKE, and when it asks for profiling fields.
 #
-#   1. dcgmExporter.profiling (auto | enabled | disabled; booleans accepted). In `helm template` nothing can
-#      be looked up, and a cluster always has nodes, so GKE `auto` cannot know whether GKE's managed DCGM
-#      exporter holds the profiling counters and leaves the DCGM_FI_PROF_* fields out. `enabled` keeps them,
-#      `disabled` drops them, and everywhere except GKE `auto` keeps them. An invalid value fails the render.
-#      (The `lookup` branches need a cluster and are not covered here.)
+#   1. dcgmExporter.profiling (auto | enabled | disabled; booleans accepted). On GKE `auto` leaves the
+#      DCGM_FI_PROF_* fields out, because GKE's managed DCGM exporter may hold the profiling counters on
+#      a node and nothing reliable says so ahead of time. `enabled` keeps them, `disabled` drops them, and
+#      everywhere except GKE `auto` keeps them. An invalid value fails the render. The chart does not look
+#      the managed exporter up at install time (see the dcgm-exporter.profilingOmitted helper).
 #   2. On GKE the exporter mounts the node's driver libraries read-only at /usr/local/nvidia, sets
 #      LD_LIBRARY_PATH, and runs privileged, because NVML needs the libraries AND the device nodes.
 #      dcgmExporter.nvidiaDriverMount.enabled=false drops the mount and the env var, and
