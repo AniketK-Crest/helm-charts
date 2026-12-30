@@ -14,6 +14,9 @@
 #      dcgmExporter.nvidiaDriverMount.enabled=false drops the mount and the env var, and
 #      dcgmExporter.securityContext.privileged=false is honoured. Other platforms get none of it.
 #   3. The DCGM_EXP_* fields are not profiling fields and stay when profiling is left out.
+#   4. On GKE in `auto` mode the agent reads the profiling fields from GKE's managed exporter (job
+#      dcgm-exporter-gke-managed, its own pipeline, profiling fields only). `enabled`, `disabled` and other
+#      platforms have no such receiver or pipeline.
 #
 # Template-level test -- it renders locally and never touches a cluster.
 #
@@ -45,6 +48,10 @@ render "${TMP_DIR}/gke-disabled.yaml" --set k8sMode=GKE --set dcgmExporter.profi
 render "${TMP_DIR}/gke-nomount.yaml" --set k8sMode=GKE --set dcgmExporter.nvidiaDriverMount.enabled=false
 render "${TMP_DIR}/gke-unpriv.yaml" --set k8sMode=GKE --set dcgmExporter.securityContext.privileged=false
 render "${TMP_DIR}/eks.yaml"
+render "${TMP_DIR}/ci-gke.yaml" --set k8sMode=GKE --set otelContainerInsights.enabled=true
+render "${TMP_DIR}/ci-gke-enabled.yaml" --set k8sMode=GKE --set otelContainerInsights.enabled=true --set dcgmExporter.profiling=enabled
+render "${TMP_DIR}/ci-gke-disabled.yaml" --set k8sMode=GKE --set otelContainerInsights.enabled=true --set dcgmExporter.profiling=disabled
+render "${TMP_DIR}/ci-eks.yaml" --set otelContainerInsights.enabled=true
 render "${TMP_DIR}/eks-disabled.yaml" --set dcgmExporter.profiling=disabled
 if render "${TMP_DIR}/bad.yaml" --set k8sMode=GKE --set dcgmExporter.profiling=sometimes 2>"${TMP_DIR}/bad.err"; then
     echo "bad" > "${TMP_DIR}/bad.result"
@@ -111,6 +118,35 @@ check("eks.yaml: no driver mount, no LD_LIBRARY_PATH, not privileged",
       "/usr/local/nvidia" not in mounts("eks.yaml") and "LD_LIBRARY_PATH" not in container_env("eks.yaml") and not priv("eks.yaml"))
 check("eks.yaml: security context unchanged (SYS_ADMIN only)",
       exporter("eks.yaml")["spec"]["securityContext"] == {"capabilities": {"add": ["SYS_ADMIN"]}}, str(exporter("eks.yaml")["spec"]["securityContext"]))
+
+def otel(name):
+    for doc in yaml.safe_load_all(open(os.path.join(d, name))):
+        if doc and doc.get("kind") == "AmazonCloudWatchAgent":
+            c = doc["spec"].get("otelConfig")
+            c = yaml.safe_load(c) if isinstance(c, str) else c
+            if c and "service" in c and "pipelines" in c["service"]:
+                return c
+    raise SystemExit("no collector config in " + name)
+
+PIPE = "metrics/cw_k8s_ci_v0_dcgm_gke_managed"
+cfg = otel("ci-gke.yaml")
+pl = cfg["service"]["pipelines"].get(PIPE)
+check("ci-gke.yaml: auto has the GKE managed exporter pipeline", pl is not None)
+if pl is not None:
+    undefined = [x for x in pl["receivers"] if x not in cfg["receivers"]] + [x for x in pl["processors"] if x not in cfg["processors"]] + [x for x in pl["exporters"] if x not in cfg["exporters"]]
+    check("ci-gke.yaml: every component of that pipeline is defined", not undefined, str(undefined))
+    job = cfg["receivers"]["prometheus/cw_k8s_ci_v0_dcgm_gke_managed"]["config"]["scrape_configs"][0]
+    check("ci-gke.yaml: scrapes gke-managed-system pods by the managed exporter label",
+          job["job_name"] == "dcgm-exporter-gke-managed" and job["kubernetes_sd_configs"][0]["namespaces"]["names"] == ["gke-managed-system"]
+          and any(r.get("regex") == "gke-managed-dcgm-exporter" for r in job["relabel_configs"]), str(job))
+    check("ci-gke.yaml: keeps only the profiling fields",
+          cfg["processors"]["filter/cw_k8s_ci_v0_dcgm_gke_managed"]["metrics"]["metric"] == ['not IsMatch(name, "^DCGM_FI_PROF_")'])
+check("ci-gke.yaml: this chart's own exporter pipeline is still there", "metrics/cw_k8s_ci_v0_dcgm" in cfg["service"]["pipelines"])
+for name in ("ci-gke-enabled.yaml", "ci-gke-disabled.yaml", "ci-eks.yaml"):
+    c = otel(name)
+    check(name + ": no GKE managed exporter pipeline, receiver or filter",
+          PIPE not in c["service"]["pipelines"] and "prometheus/cw_k8s_ci_v0_dcgm_gke_managed" not in c["receivers"]
+          and "filter/cw_k8s_ci_v0_dcgm_gke_managed" not in c["processors"])
 
 check("an invalid dcgmExporter.profiling fails the render", open(os.path.join(d, "bad.result")).read().strip() == "rejected")
 sys.exit(1 if fails else 0)

@@ -10,8 +10,9 @@
 #        otherwise   an NVIDIA GPU instance type, and not Fargate
 #   2. A dcgmExporter.affinity the customer sets is used as it is, on every platform. It is not
 #      merged with a default, and a platform never swaps it for another field.
-#   3. The DCGM pipeline has one receiver on every platform, and every DCGM receiver the config
-#      defines is used by it. GKE adds no scrape of its own.
+#   3. The DCGM pipeline has one receiver on every platform. GKE adds a second receiver, for GKE's managed
+#      exporter, in a pipeline of its own; every DCGM receiver the config defines is used by some DCGM
+#      pipeline. EKS has no such receiver.
 #
 # Assertions run on the parsed resources (PyYAML), not on rendered text.
 # This is a template-level test -- it renders locally and never touches a cluster.
@@ -109,8 +110,11 @@ def unused_dcgm_receivers(name):
     """DCGM receivers the config defines but the DCGM pipeline does not use. The chart renders its
     config through a YAML round trip, so a key written twice in the template shows up here as a
     receiver that is defined and then left out, not as a duplicate."""
-    defined = {r for r in node_agent_config(name).get("receivers", {}) if r.startswith("prometheus/cw_k8s_ci_v0_dcgm")}
-    return sorted(defined - set(pipeline(name).get("receivers", [])))
+    cfg = node_agent_config(name)
+    defined = {r for r in cfg.get("receivers", {}) if r.startswith("prometheus/cw_k8s_ci_v0_dcgm")}
+    used = {r for pn, pl in cfg.get("service", {}).get("pipelines", {}).items()
+            if pn.startswith("metrics/cw_k8s_ci_v0_dcgm") for r in pl.get("receivers", [])}
+    return sorted(defined - used)
 
 
 print(f"\n{YELLOW}[GKE default]{RESET}")
@@ -147,10 +151,10 @@ check("the pipeline exists on EKS and GKE", bool(eks) and bool(gke))
 check("the pipeline has the one receiver, on EKS", eks.get("receivers") == ["prometheus/cw_k8s_ci_v0_dcgm"])
 check("the pipeline has the one receiver, on GKE", gke.get("receivers") == ["prometheus/cw_k8s_ci_v0_dcgm"])
 check("the pipeline's processors are the same on EKS and GKE", eks.get("processors") == gke.get("processors"))
-check("every DCGM receiver that is defined is used by the pipeline, on EKS", unused_dcgm_receivers("eks.yaml") == [])
-check("every DCGM receiver that is defined is used by the pipeline, on GKE", unused_dcgm_receivers("gke.yaml") == [])
-check("no receiver scrapes GKE's managed exporter",
-      "gke_managed" not in open(os.path.join(sys.argv[1], "gke.yaml")).read())
+check("every DCGM receiver that is defined is used by a DCGM pipeline, on EKS", unused_dcgm_receivers("eks.yaml") == [])
+check("every DCGM receiver that is defined is used by a DCGM pipeline, on GKE", unused_dcgm_receivers("gke.yaml") == [])
+check("GKE's managed exporter receiver is not rendered on EKS",
+      "gke_managed" not in open(os.path.join(sys.argv[1], "eks.yaml")).read())
 
 total = passed + failed
 print("\n=== Summary ===")

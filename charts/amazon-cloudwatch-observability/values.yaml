@@ -842,7 +842,9 @@ dcgmExporter:
   ## node pool that uses the GKE-managed driver (gke-gpu-driver-version default/latest) runs GKE's own
   ## managed DCGM exporter, which holds them, and an exporter that then asks for the profiling fields does not
   ## just lose them: it fails to start and the node reports no GPU metrics at all.
-  ##   auto      on GKE the profiling fields are left out; everywhere else they are kept.
+  ##   auto      on GKE the profiling fields are left out of this chart's exporter and the agent reads them from GKE's
+  ##             managed exporter instead where there is one (job dcgm-exporter-gke-managed, profiling fields only);
+  ##             everywhere else they are kept.
   ##   enabled   always ask for them. Use it on a GKE cluster whose GPU pools all use a driver that GKE does
   ##             not manage (cos-gpu-installer, or the NVIDIA GPU Operator), where nothing competes for them.
   ##   disabled  never ask for them.
