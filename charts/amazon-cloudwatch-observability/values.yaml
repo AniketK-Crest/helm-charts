@@ -836,6 +836,9 @@ agent:
         enabled: false
 dcgmExporter:
   enabled: true
+  ## GKE Autopilot is not supported: Autopilot restricts privileged containers, hostPath volumes and
+  ## DaemonSets that mount host paths, and this exporter needs all three (the kubelet pod-resources socket and the
+  ## GPU driver directory on the node, and privileged access to the GPU device nodes). Use GKE Standard.
   enableDRACorrelation: true
   ## Whether this chart's exporter asks DCGM for the DCGM_FI_PROF_* (profiling) fields: auto | enabled | disabled.
   ## On GPUs older than Hopper only one DCGM hostengine per node can hold the profiling counters. On GKE, a
