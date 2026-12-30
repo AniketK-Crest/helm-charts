@@ -14,6 +14,8 @@
 #      dcgmExporter.nvidiaDriverMount.enabled=false drops the mount and the env var, and
 #      dcgmExporter.securityContext.privileged=false is honoured. Other platforms get none of it.
 #   3. The DCGM_EXP_* fields are not profiling fields and stay when profiling is left out.
+#   5. dcgmExporter.gpuIdType (uid | device-name) sets DCGM_EXPORTER_KUBERNETES_GPU_ID_TYPE; empty sets nothing; any
+#      other value fails the render.
 #   4. On GKE in `auto` mode the agent reads the profiling fields from GKE's managed exporter (job
 #      dcgm-exporter-gke-managed, its own pipeline, profiling fields only). `enabled`, `disabled` and other
 #      platforms have no such receiver or pipeline.
@@ -48,6 +50,9 @@ render "${TMP_DIR}/gke-disabled.yaml" --set k8sMode=GKE --set dcgmExporter.profi
 render "${TMP_DIR}/gke-nomount.yaml" --set k8sMode=GKE --set dcgmExporter.nvidiaDriverMount.enabled=false
 render "${TMP_DIR}/gke-unpriv.yaml" --set k8sMode=GKE --set dcgmExporter.securityContext.privileged=false
 render "${TMP_DIR}/eks.yaml"
+render "${TMP_DIR}/gke-devname.yaml" --set k8sMode=GKE --set dcgmExporter.gpuIdType=device-name
+render "${TMP_DIR}/gke-uid.yaml" --set k8sMode=GKE --set dcgmExporter.gpuIdType=uid
+if render "${TMP_DIR}/bad-id.yaml" --set k8sMode=GKE --set dcgmExporter.gpuIdType=name 2>"${TMP_DIR}/bad-id.err"; then echo bad > "${TMP_DIR}/bad-id.result"; else grep -q "must be uid or device-name" "${TMP_DIR}/bad-id.err" && echo rejected > "${TMP_DIR}/bad-id.result" || echo other-error > "${TMP_DIR}/bad-id.result"; fi
 render "${TMP_DIR}/ci-gke.yaml" --set k8sMode=GKE --set otelContainerInsights.enabled=true
 render "${TMP_DIR}/ci-gke-enabled.yaml" --set k8sMode=GKE --set otelContainerInsights.enabled=true --set dcgmExporter.profiling=enabled
 render "${TMP_DIR}/ci-gke-disabled.yaml" --set k8sMode=GKE --set otelContainerInsights.enabled=true --set dcgmExporter.profiling=disabled
@@ -148,6 +153,12 @@ for name in ("ci-gke-enabled.yaml", "ci-gke-disabled.yaml", "ci-eks.yaml"):
           PIPE not in c["service"]["pipelines"] and "prometheus/cw_k8s_ci_v0_dcgm_gke_managed" not in c["receivers"]
           and "filter/cw_k8s_ci_v0_dcgm_gke_managed" not in c["processors"])
 
+ID = "DCGM_EXPORTER_KUBERNETES_GPU_ID_TYPE"
+check("gke.yaml: no GPU id type is set by default", ID not in container_env("gke.yaml"), str(container_env("gke.yaml")))
+check("eks.yaml: no GPU id type is set by default", ID not in container_env("eks.yaml"))
+check("gke-devname.yaml: gpuIdType=device-name is passed to the exporter", container_env("gke-devname.yaml").get(ID) == "device-name", str(container_env("gke-devname.yaml")))
+check("gke-uid.yaml: gpuIdType=uid is passed to the exporter", container_env("gke-uid.yaml").get(ID) == "uid", str(container_env("gke-uid.yaml")))
+check("an invalid dcgmExporter.gpuIdType fails the render", open(os.path.join(d, "bad-id.result")).read().strip() == "rejected")
 check("an invalid dcgmExporter.profiling fails the render", open(os.path.join(d, "bad.result")).read().strip() == "rejected")
 sys.exit(1 if fails else 0)
 PY

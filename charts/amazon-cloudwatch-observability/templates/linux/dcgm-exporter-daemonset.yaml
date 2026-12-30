@@ -101,6 +101,13 @@ spec:
   - name: "KUBERNETES_ENABLE_DRA"
     value: "true"
   {{- end }}
+  {{- if .Values.dcgmExporter.gpuIdType }}
+  {{- if not (has .Values.dcgmExporter.gpuIdType (list "uid" "device-name")) }}
+  {{- fail (printf "dcgmExporter.gpuIdType must be uid or device-name (or empty), got %q" (toString .Values.dcgmExporter.gpuIdType)) }}
+  {{- end }}
+  - name: "DCGM_EXPORTER_KUBERNETES_GPU_ID_TYPE"
+    value: {{ .Values.dcgmExporter.gpuIdType | quote }}
+  {{- end }}
   - name: "DCGM_EXPORTER_LISTEN"
     value: "{{ .Values.dcgmExporter.service.address }}"
   - name: NODE_NAME
